@@ -72,6 +72,32 @@ cd backend
 
 Because application startup also validates migrations, schema drift blocks the backend from serving traffic.
 
+## Rollback Testing
+
+Every migration must survive an **up → down → up** cycle. CI runs this automatically via `backend-rollback-test` on every push and PR.
+
+To run the rollback test locally:
+
+```bash
+cd backend
+export DATABASE_URL=postgres://arenax:arenax@localhost:5432/arenax
+./scripts/test-rollback.sh --health-check
+```
+
+The script:
+1. Validates that every `.up.sql` has a matching `.down.sql`.
+2. For each migration in chronological order: applies up, verifies, applies down (rollback), verifies, re-applies up, verifies.
+3. Runs health checks against `_sqlx_migrations` to confirm clean state.
+4. Prints a pass/fail summary.
+
+Optional flags:
+
+| Flag | Effect |
+|---|---|
+| `--with-backup` | Take a `pg_dump` backup before testing (uses `backup-database.sh`) |
+| `--health-check` | Run post-step health checks against `_sqlx_migrations` |
+| `--all` | Both backup + health checks |
+
 ## Rollback And Backups
 
 For shared, staging, or production databases, create a backup before reverting migrations:

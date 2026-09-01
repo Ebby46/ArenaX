@@ -11,6 +11,7 @@ PostgreSQL database.
 | `backup-database.sh` | `pg_dump` a full logical backup, checksum it, upload to S3, prune local copies past retention |
 | `restore-database.sh` | Restore a local or `--latest` S3 backup into `DATABASE_URL` |
 | `verify-backup.sh` | Restore a backup into a disposable scratch database and sanity-check it — this is the "does the backup actually work" test |
+| `test-rollback.sh` | Validate every migration survives an up → down → up cycle; optional pre-test backup and post-step health checks |
 | `wal-archive-push.sh` | Postgres `archive_command` — continuously ships WAL segments to S3 |
 | `wal-archive-restore.sh` | Postgres `restore_command` — replays archived WAL for point-in-time recovery |
 
@@ -72,6 +73,39 @@ export S3_BACKUP_BUCKET=s3://arenax-db-backups/backend
 
 Creates and drops a scratch database — never touches the database named
 in `DATABASE_URL` itself.
+
+## Migration rollback testing (disaster-recovery prerequisite)
+
+A rollback plan that has never been tested is not a rollback plan. Before
+trusting a backup-and-restore strategy, every migration must be proven
+to reverse cleanly — otherwise the down path that disaster recovery
+relies on may fail at the worst possible time.
+
+CI runs `test-rollback.sh` on every push and PR. The `backend-rollback-test`
+job in `.github/workflows/ci.yml` spins up a fresh PostgreSQL service and
+executes:
+
+```text
+up → down → up
+```
+
+for every migration in `backend/migrations/`, with health checks against
+`_sqlx_migrations` after each step. A failure blocks the PR.
+
+### Running locally
+
+```bash
+cd backend
+export DATABASE_URL=postgres://arenax:arenax@localhost:5432/arenax
+./scripts/test-rollback.sh --all   # backup + health checks
+```
+
+### When to run manually
+
+- Before merging any migration PR.
+- After rebasing a migration branch onto `dev` (to catch ordering conflicts).
+- As a disaster-recovery drill: run with `--all` to exercise the backup
+  pipeline alongside rollback testing.
 
 ## Backup schedule
 
